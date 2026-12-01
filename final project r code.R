@@ -39,3 +39,32 @@ data$TrafficType<-factor(data$TrafficType,levels=c(2,1,3:20)) #code 2 is the ref
 table(data$Revenue) #table displaying the outcomes of the target variable
 prop.table(table(data$Revenue))*100 #table displaying the outcomes of the target variable (proportion in each of the binary outcomes), tells us that if our model was to just predict a 'FALSE' for every customer in the data set, it would result in 84.53% accuracy (this becomes our baseline of accuracy for our models that shall be developed)
 #create plots to show impact of each variable on the revenue outcome (factor 'Revenue')
+ggplot(data,aes(x=BounceRates,fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.005,position="identity",alpha=0.55)+labs(title="Bounce Rate by Purchase Outcome",x="Bounce Rate",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=ExitRates,fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.005,position="identity",alpha=0.55)+labs(title="Exit Rate by Purchase Outcome",x="Exit Rate",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(Administrative),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.25,position="identity",alpha=0.55)+labs(title="Administrative Pages Visited by Purchase Outcome",x="log(1 + Number of Administrative Pages)",y="Density",fill="Purchase (0/1)")+theme_minimal() #log is used due to the data being skewed (long tail)
+ggplot(data,aes(x=log1p(Administrative_Duration),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.5,position="identity",alpha=0.55)+labs(title="Time on Administrative Pages by Purchase Outcome",x="log(1 + Seconds)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(Informational),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.25,position="identity",alpha=0.55)+labs(title="Informational Pages Visited by Purchase Outcome",x="log(1 + Number of Informational Pages)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(Informational_Duration),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.5,position="identity",alpha=0.55)+labs(title="Time on Informational Pages by Purchase Outcome",x="log(1 + Seconds)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(ProductRelated),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.25,position="identity",alpha=0.55)+labs(title="Product Pages Visited by Purchase Outcome",x="log(1 + Number of Product Pages)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(ProductRelated_Duration),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.5,position="identity",alpha=0.55)+labs(title="Time on Product Pages by Purchase Outcome",x="log(1 + Seconds)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=log1p(PageValues),fill=factor(Revenue)))+geom_histogram(aes(y=after_stat(density)),binwidth=0.25,position="identity",alpha=0.55)+labs(title="Page Value by Purchase Outcome",x="log(1 + Page Value)",y="Density",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=SpecialDay,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Closeness to a Special Day",x="Special Day Value",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=Month,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Month",x="Month",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=OperatingSystems,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Operating System",x="Operating System Code",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=Browser,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Browser",x="Browser Code",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=Region,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Region",x="Region Code",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=TrafficType,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Traffic Type",x="Traffic Type Code",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=VisitorType,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Visitor Type",x="Visitor Type",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+ggplot(data,aes(x=Weekend,fill=factor(Revenue)))+geom_bar(position="fill",alpha=0.75)+labs(title="Purchases by Weekend or Weekday",x="Weekend",y="Proportion of Sessions",fill="Purchase (0/1)")+theme_minimal()
+
+
+#split the data into training and testing classes (select 70% of the data for training, 30% is then used for testing)
+train_no_rev<-sample(which(data$Revenue=="1"),size=floor(0.7*sum(data$Revenue=="1"))) #keep the training data proportional to the porportions of responses found in the original dataset for the outcome of revenue (True or False)
+train_yes_rev<-sample(which(data$Revenue=="0"),size=floor(0.7*sum(data$Revenue=="0")))
+train<-c(train_no_rev,train_yes_rev) #combine to make the training data
+train_data<-data[train,] #create training data
+test_data<-data[-train,] #create test data
+prop.table(table(train_data$Revenue)) #check that the proportions of 'true' and 'false' outcomes for revenue in the training data is the same as the proportions seen in the original dataset
+prop.table(table(train_data$Revenue)) #check the proportions for the test data set
+
+#logistic regression model fit - using stepwise selection for variables to include in the optimal model
