@@ -1,11 +1,10 @@
-install.packages("tree","ggplot2","leaps","pROC","randomForest")
+install.packages("tree","ggplot2","leaps","pROC","randomForest","e1071")
 library(ggplot2) #package loaded to help display plots later on
 library(leaps) #package loaded for carrying out best subset selection
 library(tree) #package used for constructing classification and regression trees
-install.packages("pROC")
-library(pROC)
-library(randomForest)
-install.packages("randomForest")
+library(pROC) #package used for ROC curves
+library(randomForest) #package used for fitting a random forest classification model
+library(e1071) #package used for constructing support vector machine model
 
 data<-read.csv("online_shopping.csv")  #import the dataset
 set.seed(1) #enables us to replicate the results found for this analysis
@@ -212,10 +211,49 @@ results<-data.frame(Method=c("GLM","Decision Tree"),
 results
 #results found that the decision tree has a slightly improved accuracy of 89.70% compared to the GLMs 88.41% accuracy - means that
 #precision of the decision tree model is almost 10% higher than the precision for the GLM (77% against 68%) - this indicates that the logistic regression model was more reliable when predicting that a shopping session would result in a purchase
-#recall of the decision tree model is considerably lower (36% vs 62%) - this indicates that the decision tree model identifies a greater porportion of actual purchases than the GLM
+#recall of the decision tree model is considerably lower (36% vs 62%) - this indicates that the decision tree model identifies a greater proportion of actual purchases than the GLM
 #F1 score of the decision tree model is higher than the logistic regression model (0.653 vs 0.489) - indicates that the decision tree provides a better balance between precision and recall
 #specificity was slightly lower for the decision tree model (95% vs 98%) - indicates that it incorrectly classified more non-purchasing sessions as purchases (not a significant difference though)
 #AUC of the decision tree was higher than the AUC of the logistic regression model - indicates that although both models are good at distinguishing between purchasing and non-purchasing sessions, the decision tree is marginally better at doing so
 #overall: the decision tree appears to be the strongest model so far for predicting purchasing behaviour (decision tree's higher recall and F1 score suggest it's more effective at identifying customers who actually make a purchase which is particularly relevant to the research question at hand)
 
 
+#fit random forest - improvement on the decision tree classification model
+rf_fit<-randomForest(Revenue~.,data=train_data,ntree=500,importance=TRUE) #fits the random forest using the training data, random forest with 500 trees, number of predictors considered at each branch (approximately the square root of the total number of predictors)
+rf_fit #shows a summary of the random forest model
+importance(rf_fit) #examines the importance of each variable
+varImpPlot(rf_fit) #plots the variable importance, tells us which variables are the most influential when predicting whether a session will result in a purchase
+#predict the outcome using the test data (on the model)
+rf_pred<-predict(rf_fit,newdata=test_data,type="class")
+rf_cm<-table(Predicted=rf_pred,Actual=test_data$Revenue)
+rf_cm
+#calculate the performance measures of the random forest on the test data
+TP<-rf_cm["1","1"]
+TN<-rf_cm["0","0"]
+FP<-rf_cm["1","0"]
+FN<-rf_cm["0","1"]
+rf_accuracy<-(TP+TN)/sum(rf_cm)
+rf_precision<-TP/(TP+FP)
+rf_recall<-TP/(TP+FN)
+rf_specificity<-TN/(TN+FP)
+rf_F1<-2*rf_precision*rf_recall/(rf_precision+rf_recall)
+rf_prob<-predict(rf_fit,newdata=test_data,type="prob")[,"1"]
+rf_ROC<-roc(test_data$Revenue,rf_prob,levels=c("0","1"),direction="<")
+plot(rf_ROC,main="Random Forest Test ROC Curve")
+rf_AUC<-auc(rf_ROC)
+rf_AUC
+#compare to our previous models (decision tree and logistic regression model)
+results<-data.frame(Method=c("GLM","Decision Tree","Random Forest"),
+                    Accuracy=c(glm_accuracy,tree_accuracy,rf_accuracy),
+                    Precision=c(glm_precision,tree_precision,rf_precision),
+                    Recall=c(glm_recall,tree_recall,rf_recall),
+                    Specificity=c(glm_specificity,tree_specificity,rf_specificity),
+                    F1=c(glm_F1,tree_F1,rf_F1),
+                    AUC=c(glm_auc,tree_AUC,rf_AUC))
+results
+#accuracy - the same value as that seen for the decision tree model (89.70%)
+#precision - higher than that of the decision tree but still lower than that of the GLM (logistic regression model)
+#recall - lower than the recall for the decision tree but higher than that of the GLM
+#specificity - lower than the GLM but marginally higher than the decision tree recall score
+#F1 - slightly lower than the decision tree F1 score but higher than that of the GLM
+#AUC - random forest has the highest AUC value 0f 0.9254 compared to GLM 0.8932 and decision tree 0.9027 (important element as it indicates the model has the strongest overall ability to distinguish between purchasing and non-purchasing sessions over different classification thresholds)
