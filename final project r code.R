@@ -1,9 +1,11 @@
-install.packages('tree','ggplot2','leaps','pROC')
+install.packages("tree","ggplot2","leaps","pROC","randomForest")
 library(ggplot2) #package loaded to help display plots later on
 library(leaps) #package loaded for carrying out best subset selection
 library(tree) #package used for constructing classification and regression trees
 install.packages("pROC")
 library(pROC)
+library(randomForest)
+install.packages("randomForest")
 
 data<-read.csv("online_shopping.csv")  #import the dataset
 set.seed(1) #enables us to replicate the results found for this analysis
@@ -158,3 +160,62 @@ results
 #specificity approx 97-98% - model correctly identifies approx 98% of visitors who do not make a purchase indicating the model is especially effective at recognising non-purchasing sessions (may be influenced by the class imabalance in the data set)
 #F1 approx 49-51% - shows the balance between precision and recall, indicates moderate performance with the relatively low recall reducing the overall score
 #AUC approx 0.89 - indicates the model has good ability to distinguish purchasing sessions from non-purchasing sessions across different classification thresholds, strong similarity of AUC score across cross-validation and test AUC is a good sign
+
+
+#fit a decision tree using cross-validation and pruning, fit on the training data and tested using the test data
+train_data$Revenue<-factor(train_data$Revenue,levels=c(0,1)) #convert Revenue to a factor with levels 0 (no purchase) and 1 (purchase) for classification 
+test_data$Revenue<-factor(test_data$Revenue,levels=c(0,1))
+tree_fit<-tree(Revenue~.,data=train_data) #fits the classification tree using the training data
+summary(tree_fit) #summarises the decision tree, includes variables used, the number of terminal nodes, and the training error
+plot(tree_fit) #plot the decision tree
+text(tree_fit,pretty=0) #see which variables are used to split the observations ans how the tree classifies each session (purchase vs non-purchase)
+tree_cv<-cv.tree(tree_fit,FUN=prune.misclass) #use cross validation to determine the optimal tree size
+tree_cv #shows the number of terminal nodes and corresponding classification
+plot(tree_cv$size,tree_cv$dev,type="b",xlab="Number of Terminal Nodes",ylab="Cross-Validation Classification Error") #see the number of terminal nodes associated with the lowest cross-validation classification error
+#need to now prune this decision tree
+best_size<-tree_cv$size[which.min(tree_cv$dev)] #gives us the optimal number of terminal nodes (found to be 6)
+tree_pruned<-prune.misclass(tree_fit,best=best_size) #prune the decision tree using the best number of terminal nodes identified above (6 terminal nodes)
+summary(tree_pruned)
+plot(tree_pruned) #plots the pruned decision tree, can compare to previous decision tree resulting from no cross validation (not optimal number of terminal nodes)
+text(tree_pruned,pretty=0) #adds names for each branch and the split used
+#need to test the pruned tree by applying the test data
+tree_pred<-predict(tree_pruned,newdata=test_data,type="class")
+tree_cm<-table(Predicted=tree_pred,Actual=test_data$Revenue) #produces a confusion matrix
+tree_cm #displays the confusion matrix
+#find the performance measures of this tree from the test data fitting
+TP<-tree_cm["1","1"]
+TN<-tree_cm["0","0"]
+FP<-tree_cm["1","0"]
+FN<-tree_cm["0","1"]
+tree_accuracy<-(TP+TN)/sum(tree_cm)
+tree_precision<-TP/(TP+FP)
+tree_recall<-TP/(TP+FN)
+tree_specificity<-TN/(TN+FP)
+tree_F1<-2*tree_precision*tree_recall/(tree_precision+tree_recall)
+#find the AUC of the decision tree - for this we need the predicted probabilities instead of the predicted classifications
+tree_prob<-predict(tree_pruned,newdata=test_data,type="vector")[,"1"]
+tree_ROC<-roc(test_data$Revenue,tree_prob,levels=c("0","1"),direction="<")
+plot(tree_ROC,main="Decision Tree Test ROC Curve")
+tree_AUC<-auc(tree_ROC)
+tree_AUC
+
+#compare the decision tree analysis to that of the GLM in the previous classification model, all from the test data
+results<-data.frame(Method=c("GLM","Decision Tree"),
+                    Accuracy=c(glm_accuracy,tree_accuracy),
+                    Precision=c(glm_precision,tree_precision),
+                    Recall=c(glm_recall,tree_recall),
+                    Specificity=c(glm_specificity,tree_specificity),
+                    F1=c(glm_F1,tree_F1),
+                    AUC=c(glm_auc,tree_AUC))
+
+
+results
+#results found that the decision tree has a slightly improved accuracy of 89.70% compared to the GLMs 88.41% accuracy - means that
+#precision of the decision tree model is almost 10% higher than the precision for the GLM (77% against 68%) - this indicates that the logistic regression model was more reliable when predicting that a shopping session would result in a purchase
+#recall of the decision tree model is considerably lower (36% vs 62%) - this indicates that the decision tree model identifies a greater porportion of actual purchases than the GLM
+#F1 score of the decision tree model is higher than the logistic regression model (0.653 vs 0.489) - indicates that the decision tree provides a better balance between precision and recall
+#specificity was slightly lower for the decision tree model (95% vs 98%) - indicates that it incorrectly classified more non-purchasing sessions as purchases (not a significant difference though)
+#AUC of the decision tree was higher than the AUC of the logistic regression model - indicates that although both models are good at distinguishing between purchasing and non-purchasing sessions, the decision tree is marginally better at doing so
+#overall: the decision tree appears to be the strongest model so far for predicting purchasing behaviour (decision tree's higher recall and F1 score suggest it's more effective at identifying customers who actually make a purchase which is particularly relevant to the research question at hand)
+
+
