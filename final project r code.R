@@ -1,10 +1,16 @@
-install.packages("tree","ggplot2","leaps","pROC","randomForest","e1071")
+#used for the neural network classification model
+Sys.which("git")
+library(reticulate)
+install_python(version="3.11.8")
+library(keras3) #package used for neural network model
+install_keras(backend="tensorflow")
+
+install.packages(c("tree","ggplot2","leaps","pROC","randomForest","e1071","reticulate")) #only run if you have not already got these packages installed
 library(ggplot2) #package loaded to help display plots later on
 library(leaps) #package loaded for carrying out best subset selection
 library(tree) #package used for constructing classification and regression trees
 library(pROC) #package used for ROC curves
 library(randomForest) #package used for fitting a random forest classification model
-library(e1071) #package used for constructing support vector machine model
 
 data<-read.csv("online_shopping.csv")  #import the dataset
 set.seed(1) #enables us to replicate the results found for this analysis
@@ -257,3 +263,82 @@ results
 #specificity - lower than the GLM but marginally higher than the decision tree recall score
 #F1 - slightly lower than the decision tree F1 score but higher than that of the GLM
 #AUC - random forest has the highest AUC value 0f 0.9254 compared to GLM 0.8932 and decision tree 0.9027 (important element as it indicates the model has the strongest overall ability to distinguish between purchasing and non-purchasing sessions over different classification thresholds)
+
+
+#fit a nerual network classification model
+train_data$Revenue<-as.numeric(as.character(train_data$Revenue)) #preparing the target variable so that it is numeric (0 and 1)
+test_data$Revenue<-as.numeric(as.character(test_data$Revenue))
+x_train<-model.matrix(Revenue~.,data=train_data)[,-1] #creates the predictor matrices
+x_test<-model.matrix(Revenue~.,data=test_data)[,-1]
+y_train<-train_data$Revenue
+y_test<-test_data$Revenue
+x_train<-scale(x_train) #standardise the predictors using the training data
+train_center<-attr(x_train,"scaled:center")
+train_scale<-attr(x_train,"scaled:scale")
+x_test<-scale(x_test,center=train_center,scale=train_scale)
+#need to replace any non-infinite values if there are any
+x_train[!is.finite(x_train)]<-0
+x_test[!is.finite(x_test)]<-0
+idx0<-which(y_train==0)  #need to create a stratified training/validation split
+idx1<-which(y_train==1)
+train_idx<-c(sample(idx0,floor(0.8*length(idx0))),sample(idx1,floor(0.8*length(idx1))))
+val_idx<-setdiff(seq_along(y_train),train_idx)
+x_fit<-x_train[train_idx, ,drop=FALSE]
+y_fit<-y_train[train_idx]
+x_val<-x_train[val_idx, ,drop=FALSE]
+y_val<-y_train[val_idx]
+#check the class distributions and calculate class weights
+table(y_fit)
+table(y_val)
+n0<-sum(y_fit==0)
+n1<-sum(y_fit==1)
+class_weights<-list("0"=1,"1"=n0/n1)
+#build the neural network
+modelnn<-keras_model_sequential()
+modelnn<-layer_dense(modelnn,units=32,activation="relu",input_shape=ncol(x_fit)) #this is the first hidden layer of the neural network model
+modelnn<-layer_dropout(modelnn,rate=0.3) 
+modelnn<-layer_dense(modelnn,units=16,activation="relu") #this is the second hidden layer of the neural network model
+modelnn<-layer_dropout(modelnn,rate=0.2)
+modelnn<-layer_dense(modelnn,units=1,activation="sigmoid") #this is the output layer of the neural network
+#compile the model
+compile(modelnn,loss="binary_crossentropy",optimizer=optimizer_adam(learning_rate=0.001),metrics=c("accuracy"))
+#early stop to reduce overfitting
+early_stop<-callback_early_stopping(monitor="val_loss",patience=5,restore_best_weights=TRUE)
+#train the model using the training data
+history<-fit(modelnn,x_fit,y_fit,epochs=50,batch_size=128,validation_data=list(x_val,y_val),class_weight=class_weights,callbacks=list(early_stop)) #this fits the model using the training data, the model goes through training 50 times, it processes 128 observations each time
+plot(history)
+#predict on the test data and calculate the performance measures
+nn_prob<-predict(modelnn,x_test)
+summary(as.vector(nn_prob))
+nn_pred<-ifelse(nn_prob>0.5,1,0) #predicts a probability of purchase, this classifies a probability above 0.5 as a purchase
+nn_cm<-table(Predicted=factor(nn_pred,level=c(0,1)),Actual=factor(y_test,levels=c(0,1)))
+print(nn_cm)
+TP<-nn_cm["1","1"]
+TN<-nn_cm["0","0"]
+FP<-nn_cm["1","0"]
+FN<-nn_cm["0","1"]
+nn_accuracy<-(TP+TN)/sum(nn_cm)
+nn_precision<-TP/(TP+FP)
+nn_recall<-TP/(TP+FN)
+nn_specificity<-TN/(TN+FP)
+nn_F1<-2*nn_precision*nn_recall/(nn_precision+nn_recall)
+nn_ROC<-roc(y_test,as.vector(nn_prob),levels=c(0,1),direction="<")
+plot(nn_ROC,main="Nerual Network Test ROC Curve")
+nn_AUC<-auc(nn_ROC)
+nn_AUC
+#add to the table comparing the results of all models
+results<-data.frame(Method=c("GLM","Decision Tree","Random Forest","Nerual Network"),
+                    Accuracy=c(glm_accuracy,tree_accuracy,rf_accuracy,nn_accuracy),
+                    Precision=c(glm_precision,tree_precision,rf_precision,nn_precision),
+                    Recall=c(glm_recall,tree_recall,rf_recall,nn_recall),
+                    Specificity=c(glm_specificity,tree_specificity,rf_specificity,nn_specificity),
+                    F1=c(glm_F1,tree_F1,rf_F1,nn_F1),
+                    AUC=c(glm_auc,tree_AUC,rf_AUC,nn_AUC))
+results
+#accuracy - seen to be lower than the baseline level which is not ideal
+#precision - the lowest of all the models, tells us the predictions are not very reliable
+#recall - the highest of all the models , best model for finding the purchasing sessions but need to consider the fact that almost half of purchasing sessions identified were not actual purchases
+#specificity - the lowest out of all the models
+#F1 - lies inbetween the other models, higher than GLM but lower than random forest and decision tree models
+#AUC - the 2nd highest, tells us the model has a strong overall ability to distinguish between purchasing and non-purchasing sessions)
+
